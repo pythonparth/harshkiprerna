@@ -10,7 +10,7 @@ var PASSCODE = '';
 
 // Optional: ID of an existing Drive folder to use. Leave '' and setup() will
 // create a folder called "Wedding Photos & Videos" for you.
-var FOLDER_ID = '';
+var FOLDER_ID = '1y1eRcxRMzHzBAywOQJxGhNCyHNk1QVBf';
 
 // Biggest single file a guest may upload (bytes). Default 5 GB.
 var MAX_FILE_BYTES = 5 * 1024 * 1024 * 1024;
