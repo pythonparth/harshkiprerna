@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Our Wedding Album</title>
+  <meta name="description" content="Share and download photos and videos from our wedding.">
+  <meta name="theme-color" content="#fbf4ec">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Great+Vibes&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="petals" aria-hidden="true"></canvas>
+
+  <button id="textSize" class="text-size" type="button" aria-pressed="false">
+    <span aria-hidden="true">A+</span> Bigger text
+  </button>
+
+  <header class="hero">
+    <svg class="rings" viewBox="0 0 120 70" aria-hidden="true">
+      <circle cx="45" cy="38" r="24"/>
+      <circle cx="75" cy="38" r="24"/>
+      <path class="gem" d="M45 4 l6 6 -6 7 -6 -7z"/>
+    </svg>
+    <p class="eyebrow">Welcome to the wedding album of</p>
+    <h1 class="names">
+      <span id="name1"></span>
+      <span class="amp">&amp;</span>
+      <span id="name2"></span>
+    </h1>
+    <p id="date" class="date" hidden></p>
+    <p id="tagline" class="tagline"></p>
+    <p id="countdown" class="countdown" hidden></p>
+
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#upload"><span class="ico" aria-hidden="true">📷</span> Add Photos &amp; Videos</a>
+      <a class="btn btn-secondary" href="#gallery"><span class="ico" aria-hidden="true">🖼️</span> See All Photos</a>
+    </div>
+    <div class="heart" aria-hidden="true">♥</div>
+  </header>
+
+  <p id="demoBanner" class="demo-banner" hidden>
+    Preview mode — uploads are only pretend until the Google Drive link is added (see README).
+  </p>
+
+  <main>
+    <section id="upload" class="card reveal">
+      <h2>Add your photos &amp; videos</h2>
+      <ol class="steps">
+        <li><b>1</b> Type your name</li>
+        <li><b>2</b> Press the big pink button</li>
+        <li><b>3</b> Pick your photos — that's all!</li>
+      </ol>
+
+      <label class="field" for="guestName">Your name <small>(so we know who to thank)</small></label>
+      <input id="guestName" type="text" autocomplete="name" maxlength="60" placeholder="e.g. Sunita Aunty">
+
+      <input id="fileInput" type="file" accept="image/*,video/*" multiple hidden>
+      <button id="pickBtn" class="btn btn-primary btn-huge" type="button">
+        <span class="ico" aria-hidden="true">＋</span> Choose Photos &amp; Videos
+      </button>
+      <p class="hint">You can pick many at once. Keep this page open until it says “Done”.</p>
+
+      <div id="uploadSummary" class="summary" role="status" aria-live="polite" hidden></div>
+      <ul id="uploadList" class="upload-list"></ul>
+    </section>
+
+    <section id="gallery" class="card reveal">
+      <h2>Wedding album</h2>
+      <p class="hint">Tap any photo to see it big and save it to your phone.</p>
+      <div class="filters" role="group" aria-label="Show">
+        <button type="button" class="chip is-on" data-filter="all">Everything</button>
+        <button type="button" class="chip" data-filter="image">Photos</button>
+        <button type="button" class="chip" data-filter="video">Videos</button>
+        <button type="button" class="chip chip-refresh" id="refreshBtn">↻ Refresh</button>
+      </div>
+      <p id="galleryStatus" class="gallery-status" role="status" aria-live="polite"></p>
+      <div id="grid" class="grid"></div>
+      <button id="moreBtn" class="btn btn-secondary btn-wide" type="button" hidden>Show more</button>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Thank you for celebrating with us <span aria-hidden="true">♥</span></p>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" hidden>
+    <button id="lbClose" class="lb-close" type="button"><span aria-hidden="true">✕</span> Close</button>
+    <div id="lbStage" class="lb-stage"></div>
+    <p id="lbCaption" class="lb-caption"></p>
+    <div class="lb-bar">
+      <button id="lbPrev" class="btn btn-ghost" type="button">◀ Back</button>
+      <a id="lbDownload" class="btn btn-primary" href="#" target="_blank" rel="noopener">⬇ Save</a>
+      <button id="lbNext" class="btn btn-ghost" type="button">Next ▶</button>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

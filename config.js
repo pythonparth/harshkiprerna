@@ -1,0 +1,22 @@
+// ─────────────────────────────────────────────────────────────
+//  Wedding site settings — this is the only file you need to edit.
+// ─────────────────────────────────────────────────────────────
+window.WEDDING_CONFIG = {
+  // Names shown at the top of the page
+  partner1: "Dr. Prerna",
+  partner2: "Dr. Harsh",
+
+  // Wedding date, YYYY-MM-DD (leave "" to hide the date and countdown)
+  date: "",
+
+  // A short line under the names (venue, city, hashtag — anything)
+  tagline: "Share the moments you captured with us",
+
+  // Paste the Google Apps Script "Web app URL" here (see README.md).
+  // While this is empty the site runs in DEMO mode: nothing is really uploaded.
+  scriptUrl: "",
+
+  // Optional guest code. If you set PASSCODE in the Apps Script, put the same
+  // value here, OR leave this empty and share the link as  …/?code=YOURCODE
+  guestCode: "",
+};
