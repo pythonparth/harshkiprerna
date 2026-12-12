@@ -1,0 +1,18 @@
+{
+  "name": "wedding-face-indexer",
+  "private": true,
+  "description": "Groups the faces in the wedding photos so guests can find the photos they are in.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "4.22.0",
+    "@vladmandic/face-api": "1.7.15",
+    "sharp": "0.33.5"
+  },
+  "optionalDependencies": {
+    "@tensorflow/tfjs-node": "4.22.0"
+  }
+}

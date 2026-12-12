@@ -10,7 +10,7 @@ window.WEDDING_CONFIG = {
   date: "",
 
   // A short line under the names (venue, city, hashtag — anything)
-  tagline: "Share the moments you captured with us",
+  tagline: "Find yourself in the photos, and share the ones you took",
 
   // Paste the Google Apps Script "Web app URL" here (see README.md).
   // While this is empty the site runs in DEMO mode: nothing is really uploaded.

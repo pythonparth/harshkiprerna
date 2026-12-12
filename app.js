@@ -308,7 +308,7 @@
     var job = queue.shift();
     if (!job) {
       if (stats.done && !stats.failed) confetti();
-      if (stats.done) loadGallery(true);
+      if (stats.done) refreshGuests();
       return;
     }
     busy = true;
@@ -322,7 +322,7 @@
     }).then(function () {
       job.li.className = "is-done"; job.st.textContent = "✓ Sent"; job.fill.style.width = "100%";
       stats.done++;
-      if (DEMO) demoAdd(job.file);
+      if (DEMO) demoAdd(job.file, nameInput.value.trim());
     }, function (err) {
       job.li.className = "is-error"; job.st.textContent = "Not sent";
       stats.failed++;
@@ -338,133 +338,500 @@
     });
   }
 
-  // ───────────────────────── Gallery ─────────────────────────
-  var grid = $("grid"), statusEl = $("galleryStatus"), moreBtn = $("moreBtn");
-  var items = [], nextToken = null, filter = "all", loading = false, loadId = 0;
+  // ───────────────────────── Photo data ─────────────────────────
+  // data/gallery.json is made by the face indexer (tools/indexer). Until it exists,
+  // the albums come straight from the Apps Script; in preview mode, from samples.
+  var G = { albums: [], photos: [], people: [], guestAlbum: null };
+  var byId = {};
+  var homeView = $("homeView"), listView = $("listView");
+  var statusEl = $("galleryStatus");
+  var ready = false;
 
-  function thumb(it, w) { return it.src || "https://drive.google.com/thumbnail?id=" + it.id + "&sz=w" + w; }
-  function isVideo(it) { return /^video\//.test(it.type); }
-  function visible() {
-    return items.filter(function (it) { return filter === "all" || it.type.indexOf(filter + "/") === 0; });
+  function thumb(p, w) { return p.src || "https://drive.google.com/thumbnail?id=" + p.id + "&sz=w" + w; }
+  function fallbackSrc(img, p, w) {
+    if (p.src) return;
+    img.addEventListener("error", function once() {
+      img.removeEventListener("error", once);
+      img.src = "https://lh3.googleusercontent.com/d/" + p.id + "=w" + w;
+    });
+  }
+  function photoImg(p, w, cls) {
+    var img = document.createElement("img");
+    img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.referrerPolicy = "no-referrer";
+    if (cls) img.className = cls;
+    fallbackSrc(img, p, w);
+    img.src = thumb(p, w);
+    return img;
+  }
+  function downloadUrl(p) { return p.src || "https://drive.google.com/uc?export=download&id=" + p.id; }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  function isGuestAlbum(a) { return a && G.guestAlbum && a.id === G.guestAlbum; }
+
+  function indexPhotos() {
+    byId = {};
+    G.photos.forEach(function (p, i) { byId[p.id] = i; });
   }
 
-  // Demo content so the page can be previewed before Drive is connected
-  var demoItems = [];
-  function demoPic(i) {
-    var hues = [[350, 30], [20, 45], [330, 10], [40, 350], [300, 340], [10, 50]];
+  function getJSON(url) {
+    return fetch(url, { cache: "no-cache" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function loadData() {
+    statusEl.textContent = "Loading photos…";
+    return getJSON("data/gallery.json").then(function (j) { j.fromIndex = true; return j; }).catch(function () {
+      if (DEMO) return demoGallery();
+      return getJSON(cfg.scriptUrl + "?action=gallery&code=" + encodeURIComponent(CODE)).then(function (j) {
+        if (!j.ok) throw new Error(j.error || "Could not load photos");
+        return j;
+      });
+    }).then(function (data) {
+      G = data;
+      G.people = G.people || [];
+      indexPhotos();
+      ready = true;
+      statusEl.textContent = G.indexing || "";
+      route();
+      refreshGuests();
+    }, function (err) {
+      statusEl.textContent = "Could not load the photos. " + friendly(err);
+    });
+  }
+
+  /** Adds the newest guest uploads (not yet in gallery.json) to the guests' album. */
+  function refreshGuests() {
+    if (DEMO) { if (ready && $("lightbox").hidden) route(true); return; }
+    if (!cfg.scriptUrl) return;
+    getJSON(cfg.scriptUrl + "?action=list&code=" + encodeURIComponent(CODE)).then(function (j) {
+      if (!j.ok || !j.files || !j.files.length) return;
+      var ai = -1;
+      G.albums.forEach(function (a, i) { if (isGuestAlbum(a)) ai = i; });
+      if (ai === -1) {
+        G.guestAlbum = G.guestAlbum || "guests";
+        G.albums.push({ id: G.guestAlbum, name: "Photos from guests", count: 0, cover: j.files[0].id, first: "9999" });
+        ai = G.albums.length - 1;
+      }
+      var added = 0;
+      j.files.forEach(function (f) {
+        if (byId[f.id] !== undefined) return;
+        G.photos.push({ id: f.id, n: f.name, t: /^video\//.test(f.type) ? "v" : "i", a: ai,
+                        ts: String(f.created || "").slice(0, 19), by: f.by || "" });
+        added++;
+      });
+      if (!added) return;
+      G.albums[ai].count += added;
+      G.albums[ai].cover = j.files[0].id;
+      indexPhotos();
+      if ($("lightbox").hidden) route(true);
+    }, function () { /* guests' album just stays as it was */ });
+  }
+
+  // ───────────────────────── Preview-mode samples ─────────────────────────
+  function demoPic(i, label) {
+    var hues = [[350, 30], [20, 45], [330, 10], [40, 350], [300, 340], [10, 50], [200, 260]];
     var h = hues[i % hues.length];
-    var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>" +
-      "<stop offset='0' stop-color='hsl(" + h[0] + ",70%,82%)'/><stop offset='1' stop-color='hsl(" + h[1] + ",65%,68%)'/></linearGradient></defs>" +
-      "<rect width='600' height='600' fill='url(#g)'/><text x='300' y='340' font-size='150' text-anchor='middle' fill='white' opacity='.85'>♥</text></svg>";
+    var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='600' height='450'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>" +
+      "<stop offset='0' stop-color='hsl(" + h[0] + ",70%,82%)'/><stop offset='1' stop-color='hsl(" + h[1] + ",65%,66%)'/></linearGradient></defs>" +
+      "<rect width='600' height='450' fill='url(#g)'/><text x='300' y='250' font-size='" + (label ? 64 : 130) + "' font-family='Georgia' text-anchor='middle' fill='white' opacity='.9'>" +
+      (label || "♥") + "</text></svg>";
     return "data:image/svg+xml," + encodeURIComponent(svg);
   }
-  function demoAdd(file) {
-    demoItems.unshift({ id: "d" + Date.now() + Math.random(), name: file.name, type: guessType(file),
-      by: nameInput.value.trim(), src: /^image\//.test(guessType(file)) ? URL.createObjectURL(file) : demoPic(demoItems.length) });
+  function demoFace(i) {
+    var c = ["#e9a1b0", "#c9a36a", "#9cc3b5", "#b7a3d6", "#f0b98a", "#8fb3d9", "#d98f8f", "#a7c98f"][i % 8];
+    var svg = "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><rect width='200' height='200' fill='" + c + "'/>" +
+      "<circle cx='100' cy='82' r='38' fill='white' opacity='.85'/><ellipse cx='100' cy='190' rx='68' ry='62' fill='white' opacity='.85'/></svg>";
+    return "data:image/svg+xml," + encodeURIComponent(svg);
   }
-  if (DEMO) for (var d = 0; d < 8; d++) demoItems.push({ id: "d" + d, name: "Sample " + (d + 1) + ".jpg", type: d === 2 ? "video/mp4" : "image/jpeg", by: "Sample", src: demoPic(d) });
+  function demoGallery() {
+    var names = ["Haldi", "Mehendi", "Sangeet", "Wedding", "Reception", "Photos from guests"];
+    var g = { demo: true, guestAlbum: "guests", albums: [], photos: [], people: [] };
+    names.forEach(function (n, a) {
+      var count = a === 5 ? 3 : 7 + a;
+      for (var k = 0; k < count; k++) {
+        g.photos.push({ id: "d" + a + "_" + k, n: n + " " + (k + 1) + ".jpg", t: k === 3 ? "v" : "i", a: a,
+                        ts: "2026-11-" + (10 + a) + "T1" + (k % 10) + ":00:00", src: demoPic(a * 3 + k, k ? "" : n) });
+      }
+      g.albums.push({ id: a === 5 ? "guests" : "album" + a, name: n, count: count, cover: "d" + a + "_0", first: "2026-11-" + (10 + a) });
+    });
+    var who = ["Sample person", "Sample person", "Sample person", "Sample person", "Sample person", "Sample person", "Sample person", "Sample person"];
+    who.forEach(function (n, i) {
+      var list = [];
+      g.photos.forEach(function (p, pi) { if ((pi * 7 + i * 3) % (i + 3) === 0) list.push(pi); });
+      g.people.push({ id: "demo" + i, name: "", count: list.length, photos: list, face: demoFace(i) });
+    });
+    return g;
+  }
+  function demoAdd(file, who) {
+    var ai = -1;
+    G.albums.forEach(function (a, i) { if (isGuestAlbum(a)) ai = i; });
+    if (ai === -1) return;
+    var isImg = /^image\//.test(guessType(file));
+    G.photos.push({ id: "u" + Date.now() + Math.random(), n: file.name, t: isImg ? "i" : "v", a: ai,
+                    ts: new Date().toISOString().slice(0, 19), by: who,
+                    src: isImg ? URL.createObjectURL(file) : demoPic(G.photos.length) });
+    G.albums[ai].count++;
+    indexPhotos();
+  }
 
-  function fetchPage(token) {
-    if (DEMO) return Promise.resolve({ files: demoItems.slice(), nextPageToken: null });
-    var u = cfg.scriptUrl + "?action=list&code=" + encodeURIComponent(CODE) + (token ? "&pageToken=" + encodeURIComponent(token) : "");
-    return fetch(u).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.ok) throw new Error(j.error || "Could not load photos");
-      return j;
+  // ───────────────────────── Home: people & events ─────────────────────────
+  var peopleEl = $("people"), morePeople = $("morePeople"), albumsEl = $("albums");
+  var showAllPeople = false;
+  var PEOPLE_FIRST = 12;
+
+  function faceSrc(person) { return person.face || "data/faces/" + person.id + ".jpg"; }
+
+  function orderedAlbums() {
+    return G.albums.map(function (a, i) { return { a: a, i: i }; }).sort(function (x, y) {
+      var gx = isGuestAlbum(x.a) ? 1 : 0, gy = isGuestAlbum(y.a) ? 1 : 0;
+      if (gx !== gy) return gx - gy;
+      return String(x.a.first || "") < String(y.a.first || "") ? -1 : 1;
     });
   }
 
-  function loadGallery(reset) {
-    if (loading && !reset) return;
-    var myId = ++loadId;
-    loading = true; moreBtn.disabled = true;
-    if (reset) nextToken = null;
-    if (!items.length) statusEl.textContent = "Loading photos…";
-    fetchPage(nextToken).then(function (j) {
-      if (myId !== loadId) return;
-      items = reset ? j.files : items.concat(j.files);
-      nextToken = j.nextPageToken;
-      render();
-    }, function (err) {
-      if (myId !== loadId) return;
-      statusEl.textContent = "Could not load the photos. " + friendly(err);
-    }).then(function () {
-      if (myId !== loadId) return;
-      loading = false; moreBtn.disabled = false;
-    });
-  }
-
-  function render() {
-    var list = visible();
-    grid.textContent = "";
-    list.forEach(function (it, i) {
+  function renderHome() {
+    // People
+    peopleEl.textContent = "";
+    var people = G.people || [];
+    $("findMe").hidden = !G.demo && !G.fromIndex;
+    var list = showAllPeople ? people : people.slice(0, PEOPLE_FIRST);
+    list.forEach(function (p, i) {
       var b = document.createElement("button");
-      b.type = "button"; b.className = "tile";
-      b.style.animationDelay = Math.min(i, 12) * 40 + "ms";
-      b.setAttribute("aria-label", (isVideo(it) ? "Play video" : "Open photo") + (it.by ? " from " + it.by : ""));
+      b.type = "button"; b.className = "person";
+      b.style.animationDelay = Math.min(i, 16) * 35 + "ms";
+      b.setAttribute("aria-label", (p.name || "Person") + ", " + plural(p.count, "photo", "photos"));
       var img = document.createElement("img");
-      img.loading = "lazy"; img.alt = ""; img.referrerPolicy = "no-referrer";
-      img.src = thumb(it, 480);
-      b.appendChild(img);
-      if (isVideo(it)) { var pl = document.createElement("span"); pl.className = "play"; pl.textContent = "▶"; b.appendChild(pl); }
-      b.addEventListener("click", function () { openLightbox(i); });
-      grid.appendChild(b);
+      img.alt = ""; img.loading = "lazy"; img.src = faceSrc(p);
+      var nm = document.createElement("span");
+      nm.textContent = p.name || plural(p.count, "photo", "photos");
+      b.appendChild(img); b.appendChild(nm);
+      b.addEventListener("click", function () { go("#person/" + p.id); });
+      peopleEl.appendChild(b);
     });
-    moreBtn.hidden = !nextToken;
-    if (!list.length) statusEl.textContent = nextToken ? "Press “Show more” to look further." : "No photos here yet — be the first to add one!";
-    else statusEl.textContent = list.length + (nextToken ? "+" : "") + (list.length === 1 ? " item" : " items");
+    if (!people.length) {
+      var msg = document.createElement("p");
+      msg.className = "hint";
+      msg.textContent = "Faces are still being sorted. You can already use a selfie below, or look through the events.";
+      peopleEl.appendChild(msg);
+    }
+    morePeople.hidden = people.length <= PEOPLE_FIRST;
+    morePeople.textContent = showAllPeople ? "Show fewer people" : "Show everyone (" + people.length + " people)";
+
+    // Events
+    albumsEl.textContent = "";
+    var total = G.photos.length;
+    if (total) albumsEl.appendChild(albumCard({ name: "All photos", count: total, cover: G.photos[0].id }, "#all", 0, true));
+    orderedAlbums().forEach(function (x, k) {
+      albumsEl.appendChild(albumCard(x.a, "#album/" + encodeURIComponent(x.a.id), k + 1));
+    });
+    if (!total) statusEl.textContent = "No photos here yet.";
+  }
+  function albumCard(a, hash, i, isAll) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "album" + (isAll ? " is-all" : "");
+    b.style.animationDelay = Math.min(i, 12) * 50 + "ms";
+    var cover = byId[a.cover] !== undefined ? G.photos[byId[a.cover]] : null;
+    if (cover) b.appendChild(photoImg(cover, 600));
+    else { var ph = document.createElement("img"); ph.alt = ""; ph.src = demoPic(i); b.appendChild(ph); }
+    var t = document.createElement("b"); t.textContent = a.name;
+    var c = document.createElement("small"); c.textContent = plural(a.count, "photo", "photos");
+    b.appendChild(t); b.appendChild(c);
+    b.addEventListener("click", function () { go(hash); });
+    return b;
+  }
+  morePeople.addEventListener("click", function () {
+    showAllPeople = !showAllPeople; renderHome();
+    if (!showAllPeople) $("findMe").scrollIntoView({ block: "start" });
+  });
+
+  // ───────────────────────── List: one event / person / selfie ─────────────────────────
+  var listBody = $("listBody"), listMore = $("listMore");
+  var current = [];       // photo indexes in the open list, in display order
+  var shown = 0, groupsShown = null;
+  var PAGE = 60;
+  var selfieResult = null; // { photos: [...], person: id|null }
+
+  function sortByTime(idxs, newestFirst) {
+    return idxs.slice().sort(function (x, y) {
+      var a = G.photos[x].ts || "", b = G.photos[y].ts || "";
+      return (a < b ? -1 : a > b ? 1 : 0) * (newestFirst ? -1 : 1);
+    });
+  }
+  /** Orders photos event by event, so lists read like the day itself. */
+  function byEvent(idxs) {
+    var groups = {};
+    idxs.forEach(function (i) { (groups[G.photos[i].a] = groups[G.photos[i].a] || []).push(i); });
+    var out = [];
+    orderedAlbums().forEach(function (x) {
+      if (groups[x.i]) out = out.concat(sortByTime(groups[x.i], isGuestAlbum(x.a)));
+    });
+    return out;
   }
 
-  document.querySelectorAll(".chip[data-filter]").forEach(function (chip) {
-    chip.addEventListener("click", function () {
-      filter = chip.dataset.filter;
-      document.querySelectorAll(".chip[data-filter]").forEach(function (c) { c.classList.toggle("is-on", c === chip); });
-      render();
-    });
+  function showList(opts) {
+    homeView.hidden = true; listView.hidden = false;
+    $("listTitle").textContent = opts.title;
+    $("listSub").textContent = opts.sub || "";
+    var face = $("listFace");
+    if (opts.face) { face.src = opts.face; face.hidden = false; } else { face.hidden = true; face.removeAttribute("src"); }
+    var dl = $("driveLink");
+    if (opts.folder && !G.demo && !/^A\d/.test(opts.folder)) { dl.href = "https://drive.google.com/drive/folders/" + opts.folder; dl.hidden = false; }
+    else dl.hidden = true;
+    current = opts.photos;
+    listBody.textContent = "";
+    shown = 0; groupsShown = opts.grouped ? {} : null;
+    renderMore();
+  }
+  function renderMore() {
+    var end = Math.min(current.length, shown + PAGE);
+    var grid = listBody.lastElementChild && listBody.lastElementChild.classList.contains("grid") ? listBody.lastElementChild : null;
+    for (var k = shown; k < end; k++) {
+      var p = G.photos[current[k]];
+      if (groupsShown && !groupsShown[p.a]) {
+        groupsShown[p.a] = true;
+        var album = G.albums[p.a];
+        var n = 0;
+        for (var j = 0; j < current.length; j++) if (G.photos[current[j]].a === p.a) n++;
+        var h = document.createElement("h3");
+        h.className = "group-title";
+        h.textContent = album ? album.name + " " : "";
+        var sm = document.createElement("small"); sm.textContent = "· " + plural(n, "photo", "photos");
+        h.appendChild(sm);
+        listBody.appendChild(h);
+        grid = null;
+      }
+      if (!grid) { grid = document.createElement("div"); grid.className = "grid"; listBody.appendChild(grid); }
+      grid.appendChild(tile(p, k));
+    }
+    shown = end;
+    listMore.hidden = shown >= current.length;
+    listMore.textContent = "Show more photos (" + (current.length - shown) + " more)";
+  }
+  function tile(p, k) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "tile";
+    b.style.animationDelay = Math.min(k % PAGE, 12) * 35 + "ms";
+    b.setAttribute("aria-label", (p.t === "v" ? "Play video" : "Open photo") + (p.by ? " from " + p.by : ""));
+    b.appendChild(photoImg(p, 480));
+    if (p.t === "v") { var pl = document.createElement("span"); pl.className = "play"; pl.textContent = "▶"; b.appendChild(pl); }
+    b.addEventListener("click", function () { openLightbox(k); });
+    return b;
+  }
+  listMore.addEventListener("click", renderMore);
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      if (entries[0].isIntersecting && !listView.hidden && shown < current.length) renderMore();
+    }, { rootMargin: "600px" }).observe(listMore);
+  }
+
+  // ───────────────────────── Navigation (works with the phone's Back button) ─────────────────────────
+  var navDepth = 0, homeScroll = 0;
+  function go(hash) {
+    if (location.hash === hash) return route();
+    if (listView.hidden) homeScroll = window.scrollY;
+    navDepth++;
+    location.hash = hash;
+  }
+  $("backBtn").addEventListener("click", function () {
+    if (navDepth > 0) history.back();
+    else location.hash = "#photos";
   });
-  $("refreshBtn").addEventListener("click", function () { loadGallery(true); });
-  moreBtn.addEventListener("click", function () { loadGallery(false); });
+  window.addEventListener("hashchange", function () { route(); });
+
+  function route(soft) {
+    if (!ready) return;
+    var h = decodeURIComponent(location.hash.slice(1));
+    var m;
+    if (h === "all") {
+      showList({ title: "All photos", sub: plural(G.photos.length, "photo", "photos"), photos: byEvent(G.photos.map(function (_, i) { return i; })), grouped: true });
+    } else if ((m = /^album\/(.+)$/.exec(h))) {
+      var ai = -1;
+      G.albums.forEach(function (a, i) { if (a.id === m[1]) ai = i; });
+      if (ai === -1) return backHome();
+      var a = G.albums[ai], idxs = [];
+      G.photos.forEach(function (p, i) { if (p.a === ai) idxs.push(i); });
+      showList({ title: a.name, sub: plural(idxs.length, "photo", "photos"), photos: sortByTime(idxs, isGuestAlbum(a)), folder: a.id });
+    } else if ((m = /^person\/(.+)$/.exec(h))) {
+      var person = null;
+      G.people.forEach(function (p) { if (p.id === m[1]) person = p; });
+      if (!person) return backHome();
+      showList({ title: person.name || "Photos of this person", sub: plural(person.photos.length, "photo", "photos") + " — tap any photo to save it",
+                 photos: byEvent(person.photos), face: faceSrc(person), grouped: true });
+    } else if (h === "me") {
+      if (!selfieResult) return backHome();
+      showList({ title: "Photos of you", face: selfieResult.face,
+                 sub: "We found " + plural(selfieResult.photos.length, "photo", "photos") + " that look like you. A few may be of someone who looks alike.",
+                 photos: byEvent(selfieResult.photos), grouped: true });
+    } else {
+      return backHome(soft);
+    }
+    if (!soft) $("photos").scrollIntoView({ block: "start" });
+  }
+  function backHome(soft) {
+    var wasList = !listView.hidden;
+    listView.hidden = true; homeView.hidden = false;
+    renderHome();
+    if (wasList && !soft) window.scrollTo(0, homeScroll);
+    if (navDepth > 0 && wasList) navDepth--;
+  }
+
+  // ───────────────────────── Find me with a selfie ─────────────────────────
+  var selfieStatus = $("selfieStatus");
+  var faceTools = null, faceData = null;
+  var MATCH = 0.5, VOTE = 0.55;
+
+  function say(html, isError) {
+    selfieStatus.hidden = false;
+    selfieStatus.className = "selfie-status" + (isError ? " is-error" : "");
+    selfieStatus.innerHTML = html;
+  }
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src; s.onload = resolve; s.onerror = function () { reject(new Error("Could not load " + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  function loadFaceTools() {
+    if (!faceTools) {
+      faceTools = loadScript("vendor/face-api.js").then(function () {
+        var fa = window.faceapi;
+        return Promise.all([
+          fa.nets.tinyFaceDetector.loadFromUri("models"),
+          fa.nets.faceLandmark68Net.loadFromUri("models"),
+          fa.nets.faceRecognitionNet.loadFromUri("models"),
+          getJSON("data/faces.json").then(function (j) { faceData = j; })
+        ]);
+      });
+      faceTools.catch(function () { faceTools = null; });
+    }
+    return faceTools;
+  }
+  function decode(b64, scale) {
+    var bin = atob(b64), out = new Float32Array(bin.length);
+    for (var i = 0; i < bin.length; i++) { var v = bin.charCodeAt(i); out[i] = (v > 127 ? v - 256 : v) / scale; }
+    return out;
+  }
+  function fileToImage(file) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { reject(new Error("That picture could not be opened. Please try a different one.")); };
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  function findMe(file) {
+    if (!file) return;
+    if (G.demo) { say("This works once the real wedding photos are added.", true); return; }
+    say('<span class="spinner"></span>Getting ready… the first time can take up to a minute.');
+    var selfieUrl;
+    loadFaceTools().then(function () {
+      say('<span class="spinner"></span>Looking for you in the photos…');
+      return fileToImage(file);
+    }).then(function (img) {
+      selfieUrl = img.src;
+      var fa = window.faceapi;
+      return fa.detectAllFaces(img, new fa.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 }))
+        .withFaceLandmarks().withFaceDescriptors();
+    }).then(function (found) {
+      if (!found.length) {
+        say("We could not see a face in that picture. Please try again in good light, looking straight at the camera.", true);
+        return;
+      }
+      found.sort(function (a, b) { return b.detection.box.area - a.detection.box.area; });
+      var me = found[0].descriptor;
+      var best = {}, votes = {}, sizes = {};
+      faceData.faces.forEach(function (f) {
+        var pi = f[0], pid = f[2];
+        if (pid) sizes[pid] = (sizes[pid] || 0) + 1;
+        if (pi === null || pi === undefined || pi >= G.photos.length) return;
+        var d = decode(f[1], faceData.scale || 254), s = 0;
+        for (var k = 0; k < d.length; k++) { var x = d[k] - me[k]; s += x * x; }
+        var dist = Math.sqrt(s);
+        if (best[pi] === undefined || dist < best[pi]) best[pi] = dist;
+        if (pid && dist < VOTE) votes[pid] = (votes[pid] || 0) + 1;
+      });
+      var set = {};
+      Object.keys(best).forEach(function (pi) { if (best[pi] < MATCH) set[pi] = true; });
+      // If the selfie clearly matches one of the sorted people, include all of their photos too.
+      var person = null, bestShare = 0;
+      Object.keys(votes).forEach(function (pid) {
+        var share = votes[pid] / sizes[pid];
+        if (votes[pid] >= 2 && share > bestShare) { bestShare = share; person = pid; }
+      });
+      if (person && bestShare >= 0.3) {
+        G.people.forEach(function (p) { if (p.id === person) p.photos.forEach(function (pi) { set[pi] = true; }); });
+      }
+      var photos = Object.keys(set).map(Number);
+      if (!photos.length) {
+        say("Sorry, we could not find you in the photos yet. Try another selfie, or look through the events below.", true);
+        return;
+      }
+      selfieStatus.hidden = true;
+      selfieResult = { photos: photos, face: selfieUrl, person: person };
+      go("#me");
+    }).catch(function (err) {
+      say("Something went wrong: " + friendly(err) + " Please try again.", true);
+    });
+  }
+  $("selfieCamBtn").addEventListener("click", function () { $("selfieCam").click(); });
+  $("selfiePickBtn").addEventListener("click", function () { $("selfiePick").click(); });
+  ["selfieCam", "selfiePick"].forEach(function (id) {
+    $(id).addEventListener("change", function () { var f = this.files[0]; this.value = ""; findMe(f); });
+  });
 
   // ───────────────────────── Photo viewer ─────────────────────────
   var lb = $("lightbox"), stage = $("lbStage"), caption = $("lbCaption"), dl = $("lbDownload");
-  var lbIndex = 0, lastFocus = null;
+  var lbIndex = 0, lastFocus = null, lbHistory = false;
 
   function show(i) {
-    var list = visible();
-    if (!list.length) return closeLightbox();
-    lbIndex = (i + list.length) % list.length;
-    var it = list[lbIndex];
+    if (!current.length) return closeLightbox();
+    lbIndex = (i + current.length) % current.length;
+    var p = G.photos[current[lbIndex]];
     stage.textContent = "";
-    if (isVideo(it) && !it.src) {
+    if (p.t === "v" && !p.src) {
       var fr = document.createElement("iframe");
-      fr.src = "https://drive.google.com/file/d/" + it.id + "/preview";
+      fr.src = "https://drive.google.com/file/d/" + p.id + "/preview";
       fr.allow = "autoplay; fullscreen"; fr.title = "Video";
       stage.appendChild(fr);
     } else {
-      var img = document.createElement("img");
-      img.alt = it.name || "Wedding photo"; img.referrerPolicy = "no-referrer";
-      img.src = thumb(it, 2000);
+      var img = photoImg(p, 2000);
+      img.loading = "eager"; img.alt = p.n || "Wedding photo";
       stage.appendChild(img);
     }
-    caption.textContent = (it.by ? "From " + it.by + " · " : "") + (lbIndex + 1) + " of " + list.length;
-    dl.textContent = isVideo(it) ? "⬇ Save video" : "⬇ Save photo";
-    if (it.src) { dl.href = it.src; dl.setAttribute("download", it.name || "photo"); }
-    else { dl.href = "https://drive.google.com/uc?export=download&id=" + it.id; dl.removeAttribute("download"); }
+    var album = G.albums[p.a];
+    caption.textContent = (album ? album.name + " · " : "") + (p.by ? "From " + p.by + " · " : "") + (lbIndex + 1) + " of " + current.length;
+    dl.textContent = p.t === "v" ? "⬇ Save video" : "⬇ Save photo";
+    dl.href = downloadUrl(p);
+    if (p.src) dl.setAttribute("download", p.n || "photo"); else dl.removeAttribute("download");
   }
   function openLightbox(i) {
     lastFocus = document.activeElement;
     lb.hidden = false; document.body.style.overflow = "hidden";
     show(i); $("lbClose").focus();
+    // So the phone's Back button closes the photo instead of leaving the page
+    history.pushState({ lightbox: true }, "", location.href);
+    lbHistory = true;
   }
   function closeLightbox() {
     lb.hidden = true; stage.textContent = ""; document.body.style.overflow = "";
     if (lastFocus) lastFocus.focus();
   }
-  $("lbClose").addEventListener("click", closeLightbox);
+  window.addEventListener("popstate", function () {
+    if (!lb.hidden) { lbHistory = false; closeLightbox(); }
+  });
+  function requestClose() {
+    if (lbHistory) { lbHistory = false; history.back(); }
+    else closeLightbox();
+  }
+  $("lbClose").addEventListener("click", requestClose);
   $("lbPrev").addEventListener("click", function () { show(lbIndex - 1); });
   $("lbNext").addEventListener("click", function () { show(lbIndex + 1); });
   document.addEventListener("keydown", function (e) {
     if (lb.hidden) return;
-    if (e.key === "Escape") closeLightbox();
+    if (e.key === "Escape") requestClose();
     else if (e.key === "ArrowLeft") show(lbIndex - 1);
     else if (e.key === "ArrowRight") show(lbIndex + 1);
   });
@@ -476,5 +843,5 @@
     if (Math.abs(dx) > 60) show(lbIndex + (dx < 0 ? 1 : -1));
   });
 
-  loadGallery(true);
+  loadData();
 })();

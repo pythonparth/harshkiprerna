@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Our Wedding Album</title>
-  <meta name="description" content="Share and download photos and videos from our wedding.">
+  <meta name="description" content="See, find and download the photos from our wedding, and add your own.">
   <meta name="theme-color" content="#fbf4ec">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -35,17 +35,65 @@
     <p id="countdown" class="countdown" hidden></p>
 
     <div class="hero-actions">
-      <a class="btn btn-primary" href="#upload"><span class="ico" aria-hidden="true">📷</span> Add Photos &amp; Videos</a>
-      <a class="btn btn-secondary" href="#gallery"><span class="ico" aria-hidden="true">🖼️</span> See All Photos</a>
+      <a class="btn btn-primary" href="#photos"><span class="ico" aria-hidden="true">🖼️</span> See Wedding Photos</a>
+      <a class="btn btn-secondary" href="#upload"><span class="ico" aria-hidden="true">📷</span> Add Your Photos</a>
     </div>
     <div class="heart" aria-hidden="true">♥</div>
   </header>
 
   <p id="demoBanner" class="demo-banner" hidden>
-    Preview mode — uploads are only pretend until the Google Drive link is added (see README).
+    Preview mode — showing sample pictures until the Google Drive link is added (see README).
   </p>
 
   <main>
+    <section id="photos" class="card reveal">
+      <!-- Home: people + events -->
+      <div id="homeView">
+        <h2>Wedding photos</h2>
+
+        <div id="findMe" class="find-me">
+          <h3>Find the photos you are in</h3>
+          <p class="hint">Tap your face below to see every photo you are in.</p>
+          <div id="people" class="people"></div>
+          <button id="morePeople" class="btn btn-secondary btn-wide" type="button" hidden>Show everyone</button>
+
+          <div class="selfie">
+            <p class="selfie-q">Can't find your face? Use a selfie:</p>
+            <div class="selfie-btns">
+              <button id="selfieCamBtn" class="btn btn-primary" type="button"><span class="ico" aria-hidden="true">🤳</span> Take a selfie</button>
+              <button id="selfiePickBtn" class="btn btn-secondary" type="button"><span class="ico" aria-hidden="true">🖼️</span> Choose a photo of me</button>
+            </div>
+            <input id="selfieCam" type="file" accept="image/*" capture="user" hidden>
+            <input id="selfiePick" type="file" accept="image/*" hidden>
+            <p class="hint small">Your selfie stays on your phone. It is never uploaded.</p>
+            <p id="selfieStatus" class="selfie-status" role="status" aria-live="polite" hidden></p>
+          </div>
+        </div>
+
+        <h3 class="events-title">Events</h3>
+        <div id="albums" class="albums"></div>
+        <p id="galleryStatus" class="gallery-status" role="status" aria-live="polite"></p>
+      </div>
+
+      <!-- One event, one person, or selfie results -->
+      <div id="listView" hidden>
+        <div class="list-bar">
+          <button id="backBtn" class="btn btn-secondary" type="button">◀ Back</button>
+        </div>
+        <div class="list-head">
+          <img id="listFace" class="list-face" alt="" hidden>
+          <div>
+            <h2 id="listTitle" class="list-title"></h2>
+            <p id="listSub" class="list-sub"></p>
+          </div>
+        </div>
+        <a id="driveLink" class="btn btn-secondary btn-wide" href="#" target="_blank" rel="noopener" hidden>⬇ Download this whole event (opens Google Drive)</a>
+        <p class="hint">Tap a photo to see it big and save it.</p>
+        <div id="listBody"></div>
+        <button id="listMore" class="btn btn-secondary btn-wide" type="button" hidden>Show more photos</button>
+      </div>
+    </section>
+
     <section id="upload" class="card reveal">
       <h2>Add your photos &amp; videos</h2>
       <ol class="steps">
@@ -65,20 +113,6 @@
 
       <div id="uploadSummary" class="summary" role="status" aria-live="polite" hidden></div>
       <ul id="uploadList" class="upload-list"></ul>
-    </section>
-
-    <section id="gallery" class="card reveal">
-      <h2>Wedding album</h2>
-      <p class="hint">Tap any photo to see it big and save it to your phone.</p>
-      <div class="filters" role="group" aria-label="Show">
-        <button type="button" class="chip is-on" data-filter="all">Everything</button>
-        <button type="button" class="chip" data-filter="image">Photos</button>
-        <button type="button" class="chip" data-filter="video">Videos</button>
-        <button type="button" class="chip chip-refresh" id="refreshBtn">↻ Refresh</button>
-      </div>
-      <p id="galleryStatus" class="gallery-status" role="status" aria-live="polite"></p>
-      <div id="grid" class="grid"></div>
-      <button id="moreBtn" class="btn btn-secondary btn-wide" type="button" hidden>Show more</button>
     </section>
   </main>
 

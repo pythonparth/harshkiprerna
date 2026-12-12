@@ -12,6 +12,10 @@ var PASSCODE = '';
 // create a folder called "Wedding Photos & Videos" for you.
 var FOLDER_ID = '1y1eRcxRMzHzBAywOQJxGhNCyHNk1QVBf';
 
+// The photographer's folder. Each folder inside it becomes an event album on
+// the website (e.g. "Haldi", "Sangeet", "Wedding"). Leave '' to show only guest uploads.
+var GALLERY_FOLDER_ID = '1Vqh8EZb6v3_uYhkDU_qGtrM5Uzlx5vyn';
+
 // Biggest single file a guest may upload (bytes). Default 5 GB.
 var MAX_FILE_BYTES = 5 * 1024 * 1024 * 1024;
 
@@ -25,7 +29,11 @@ function setup() {
   props.setProperty('FOLDER_ID', folder.getId());
   // Lets the website show thumbnails and download links to guests.
   folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  Logger.log('Ready! Photos will be saved in: ' + folder.getUrl());
+  if (GALLERY_FOLDER_ID) {
+    DriveApp.getFolderById(GALLERY_FOLDER_ID)
+      .setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  }
+  Logger.log('Ready! Guest photos will be saved in: ' + folder.getUrl());
 }
 
 function folderId_() {
@@ -47,6 +55,7 @@ function doGet(e) {
     var p = e.parameter || {};
     checkCode_(p.code);
     if (p.action === 'list') return json_(list_(p.pageToken));
+    if (p.action === 'gallery') return json_(gallery_());
     return json_({ ok: true, message: 'Wedding photo backend is running.' });
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
@@ -92,6 +101,73 @@ function list_(pageToken) {
       };
     })
   };
+}
+
+/** Every page of a Drive search, using the Drive REST API. */
+function driveList_(q, fields) {
+  var out = [], token = null;
+  do {
+    var url = 'https://www.googleapis.com/drive/v3/files' +
+      '?q=' + encodeURIComponent(q) +
+      '&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true' +
+      '&fields=' + encodeURIComponent('nextPageToken,files(' + fields + ')') +
+      (token ? '&pageToken=' + encodeURIComponent(token) : '');
+    var res = UrlFetchApp.fetch(url, {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() !== 200) throw new Error('Could not read a folder: ' + res.getContentText());
+    var data = JSON.parse(res.getContentText());
+    out = out.concat(data.files || []);
+    token = data.nextPageToken;
+  } while (token);
+  return out;
+}
+
+/** "2026:11:19 06:16:02" (camera time) -> "2026-11-19T06:16:02" */
+function takenAt_(f) {
+  var t = f.imageMediaMetadata && f.imageMediaMetadata.time;
+  var m = t && /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/.exec(t);
+  return m ? m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] : String(f.createdTime || '').slice(0, 19);
+}
+
+/**
+ * All albums and photos for the website: one album per folder that holds photos
+ * (inside the photographer's folder), plus the guests' upload folder.
+ */
+function gallery_() {
+  var FIELDS = 'id,name,mimeType,createdTime,imageMediaMetadata(time,width,height,rotation),videoMediaMetadata(width,height)';
+  var albums = [], photos = [];
+  function addFolder(id, name) {
+    var items = driveList_("'" + id + "' in parents and trashed = false", FIELDS);
+    var media = items.filter(function (f) { return /^(image|video)\//.test(f.mimeType); });
+    var subs = items.filter(function (f) { return f.mimeType === 'application/vnd.google-apps.folder'; });
+    if (media.length) {
+      var list = media.map(function (f) {
+        var md = f.imageMediaMetadata || f.videoMediaMetadata || {};
+        var turned = md.rotation === 1 || md.rotation === 3;
+        return { id: f.id, n: f.name, t: /^video/.test(f.mimeType) ? 'v' : 'i', a: albums.length,
+                 ts: takenAt_(f), w: (turned ? md.height : md.width) || 0, h: (turned ? md.width : md.height) || 0 };
+      }).sort(function (x, y) { return x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0; });
+      albums.push({ id: id, name: name, count: list.length, cover: list[0].id, first: list[0].ts });
+      photos = photos.concat(list);
+    }
+    return subs.sort(function (x, y) { return x.name < y.name ? -1 : 1; });
+  }
+  function walk(id, name, depth) {
+    var subs = addFolder(id, name);
+    if (depth < 4) subs.forEach(function (s) { walk(s.id, depth === 0 ? s.name : name + ' - ' + s.name, depth + 1); });
+  }
+  if (GALLERY_FOLDER_ID) walk(GALLERY_FOLDER_ID, 'More photos', 0);
+  var guestFolder = FOLDER_ID || PropertiesService.getScriptProperties().getProperty('FOLDER_ID');
+  var guestAlbum = null;
+  if (guestFolder && guestFolder !== GALLERY_FOLDER_ID) {
+    var before = albums.length;
+    addFolder(guestFolder, 'Photos from guests');
+    if (albums.length > before) guestAlbum = guestFolder;
+  }
+  return { ok: true, generated: new Date().toISOString(), guestAlbum: guestAlbum || guestFolder || null,
+           albums: albums, photos: photos, people: [] };
 }
 
 /** Start a resumable upload and hand the one-file upload address to the browser. */
