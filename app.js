@@ -365,6 +365,14 @@
   }
   function downloadUrl(p) { return p.src || "https://drive.google.com/uc?export=download&id=" + p.id; }
   function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  /** "udaipur_functions" -> "Udaipur Functions", "WEDDING  01" -> "Wedding 01" */
+  function albumName(a) {
+    return String(a.name || "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim()
+      .replace(/[A-Za-z]+/g, function (w) {
+        if (w.length > 2 && w === w.toUpperCase()) w = w.toLowerCase();
+        return w === w.toLowerCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+      });
+  }
   function isGuestAlbum(a) { return a && G.guestAlbum && a.id === G.guestAlbum; }
 
   function indexPhotos() {
@@ -537,7 +545,7 @@
     var cover = byId[a.cover] !== undefined ? G.photos[byId[a.cover]] : null;
     if (cover) b.appendChild(photoImg(cover, 600));
     else { var ph = document.createElement("img"); ph.alt = ""; ph.src = demoPic(i); b.appendChild(ph); }
-    var t = document.createElement("b"); t.textContent = a.name;
+    var t = document.createElement("b"); t.textContent = albumName(a);
     var c = document.createElement("small"); c.textContent = plural(a.count, "photo", "photos");
     b.appendChild(t); b.appendChild(c);
     b.addEventListener("click", function () { go(hash); });
@@ -598,7 +606,7 @@
         for (var j = 0; j < current.length; j++) if (G.photos[current[j]].a === p.a) n++;
         var h = document.createElement("h3");
         h.className = "group-title";
-        h.textContent = album ? album.name + " " : "";
+        h.textContent = album ? albumName(album) + " " : "";
         var sm = document.createElement("small"); sm.textContent = "· " + plural(n, "photo", "photos");
         h.appendChild(sm);
         listBody.appendChild(h);
@@ -654,7 +662,7 @@
       if (ai === -1) return backHome();
       var a = G.albums[ai], idxs = [];
       G.photos.forEach(function (p, i) { if (p.a === ai) idxs.push(i); });
-      showList({ title: a.name, sub: plural(idxs.length, "photo", "photos"), photos: sortByTime(idxs, isGuestAlbum(a)), folder: a.id });
+      showList({ title: albumName(a), sub: plural(idxs.length, "photo", "photos"), photos: sortByTime(idxs, isGuestAlbum(a)), folder: a.id });
     } else if ((m = /^person\/(.+)$/.exec(h))) {
       var person = null;
       G.people.forEach(function (p) { if (p.id === m[1]) person = p; });
@@ -805,7 +813,7 @@
       stage.appendChild(img);
     }
     var album = G.albums[p.a];
-    caption.textContent = (album ? album.name + " · " : "") + (p.by ? "From " + p.by + " · " : "") + (lbIndex + 1) + " of " + current.length;
+    caption.textContent = (album ? albumName(album) + " · " : "") + (p.by ? "From " + p.by + " · " : "") + (lbIndex + 1) + " of " + current.length;
     dl.textContent = p.t === "v" ? "⬇ Save video" : "⬇ Save photo";
     dl.href = downloadUrl(p);
     if (p.src) dl.setAttribute("download", p.n || "photo"); else dl.removeAttribute("download");
