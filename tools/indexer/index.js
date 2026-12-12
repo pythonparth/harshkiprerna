@@ -232,7 +232,7 @@ function cluster(vecs, maxDist = CLUSTER_DIST) {
   return label;
 }
 
-const GOOD_SCORE = 0.85;   // only clear, front-facing faces start a person's group
+const GOOD_SCORE = Number(process.env.GOOD_SCORE || 0.92); // only clear faces start a person's group
 const GOOD_PX = 60;
 const ATTACH_DIST = 0.45;  // blurrier faces join a person only if this close to them
 const SPLIT_DIST = 0.42;   // stricter second pass for groups that look mixed
@@ -360,9 +360,12 @@ async function main() {
   const photoIdx = new Map(listing.photos.map((p, i) => [p.id, i]));
   const people = [], newPeople = {};
   const faceKey = (f) => f.f + ':' + f.k;
+  const median = (a) => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
   for (const members of groups.values()) {
     const photoSet = new Set(members.map((i) => state.faces[i].f));
     if (photoSet.size < MIN_PHOTOS) continue;
+    // Mostly blurry, low-confidence faces: many different people pooled together, not one person.
+    if (median(members.map((i) => state.faces[i].s)) < 0.9) continue;
     // Keep the person's ID from earlier runs (so links keep working) ...
     let pid = null;
     for (const i of members) {
