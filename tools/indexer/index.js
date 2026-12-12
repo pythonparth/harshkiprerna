@@ -363,18 +363,24 @@ async function main() {
   for (const members of groups.values()) {
     const photoSet = new Set(members.map((i) => state.faces[i].f));
     if (photoSet.size < MIN_PHOTOS) continue;
-    let pid = null, rep = null;
+    // Keep the person's ID from earlier runs (so links keep working) ...
+    let pid = null;
     for (const i of members) {
       const key = faceKey(state.faces[i]);
-      if (prevRep.has(key) && !newPeople[prevRep.get(key)]) { pid = prevRep.get(key); rep = i; break; }
+      if (prevRep.has(key) && !newPeople[prevRep.get(key)]) { pid = prevRep.get(key); break; }
     }
-    if (rep === null) {
-      rep = members.reduce((best, i) => {
-        const f = state.faces[i], g = state.faces[best];
-        return f.px * f.s > g.px * g.s ? i : best;
-      }, members[0]);
-      pid = 'p' + crypto.createHash('md5').update(faceKey(state.faces[rep])).digest('hex').slice(0, 8);
-    }
+    // ... but show their most typical clear face: sharp, big, not cut off by the photo's edge,
+    // and closest to the middle of everyone else in the group.
+    const c = centroid(members, vecs);
+    const clear = (min) => members.filter((i) => {
+      const f = state.faces[i];
+      return f.s >= min.s && f.px >= min.px && f.b[0] > 0.01 && f.b[1] > 0.01 && f.b[0] + f.b[2] < 0.99 && f.b[1] + f.b[3] < 0.99;
+    });
+    let pool = clear({ s: 0.95, px: 110 });
+    if (pool.length < 3) pool = clear({ s: 0.9, px: 80 });
+    if (pool.length < 2) pool = members;
+    const rep = pool.reduce((best, i) => (dist2(vecs[i], c) < dist2(vecs[best], c) ? i : best), pool[0]);
+    if (!pid) pid = 'p' + crypto.createHash('md5').update(faceKey(state.faces[rep])).digest('hex').slice(0, 8);
     newPeople[pid] = faceKey(state.faces[rep]);
     const idxs = [...photoSet].map((id) => photoIdx.get(id)).filter((x) => x !== undefined)
       .sort((a, b) => (listing.photos[a].ts < listing.photos[b].ts ? -1 : 1));
@@ -409,10 +415,14 @@ async function main() {
   for (const p of people) {
     const file = path.join(FACE_DIR, p.id + '.jpg');
     keep.add(p.id + '.jpg');
-    if (fs.existsSync(file) || process.env.SKIP_FACE_PICTURES) continue;
     const f = state.faces[p.rep];
-    try { await faceCrop(byId.get(f.f), f, file); } catch (e) { log('Could not make face picture for', p.id, e.message); }
+    const want = faceKey(f);
+    state.pictures = state.pictures || {};
+    if ((fs.existsSync(file) && state.pictures[p.id] === want) || process.env.SKIP_FACE_PICTURES) continue;
+    try { await faceCrop(byId.get(f.f), f, file); state.pictures[p.id] = want; }
+    catch (e) { log('Could not make face picture for', p.id, e.message); }
   }
+  save();
   if (!process.env.SKIP_FACE_PICTURES) {
     for (const f of fs.readdirSync(FACE_DIR)) if (!keep.has(f)) fs.unlinkSync(path.join(FACE_DIR, f));
   }
