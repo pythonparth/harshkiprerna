@@ -14,7 +14,7 @@ window.WEDDING_CONFIG = {
 
   // Paste the Google Apps Script "Web app URL" here (see README.md).
   // While this is empty the site runs in DEMO mode: nothing is really uploaded.
-  scriptUrl: "",
+  scriptUrl: "https://script.google.com/macros/s/AKfycbyetDutoEM586r6ROQ5dfOHtWO3laCADL_YoT_zY3rch2S1o6JbajrVEnGfbx3RBQiyfQ/exec",
 
   // Optional guest code. If you set PASSCODE in the Apps Script, put the same
   // value here, OR leave this empty and share the link as  …/?code=YOURCODE
