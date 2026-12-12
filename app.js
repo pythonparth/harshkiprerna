@@ -521,9 +521,12 @@
     // Events
     albumsEl.textContent = "";
     var total = G.photos.length;
-    if (total) albumsEl.appendChild(albumCard({ name: "All photos", count: total, cover: G.photos[0].id }, "#all", 0, true));
-    orderedAlbums().forEach(function (x, k) {
-      albumsEl.appendChild(albumCard(x.a, "#album/" + encodeURIComponent(x.a.id), k + 1));
+    // Only the photographer's event folders are shown as cards. Photos loose in the main
+    // folder ("More photos") and guest uploads still show up in face and selfie results.
+    orderedAlbums().filter(function (x) {
+      return !isGuestAlbum(x.a) && x.a.name !== "More photos";
+    }).forEach(function (x, k) {
+      albumsEl.appendChild(albumCard(x.a, "#album/" + encodeURIComponent(x.a.id), k));
     });
     if (!total) statusEl.textContent = "No photos here yet.";
   }
