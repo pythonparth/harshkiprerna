@@ -325,6 +325,22 @@ async function main() {
   let names = {};
   try { names = JSON.parse(fs.readFileSync(path.join(OUT, 'names.json'), 'utf8')); } catch (e) { /* none */ }
 
+  // People given the same name are one person split into two groups: join them.
+  const mergedInto = {};
+  const byName = new Map();
+  for (const p of people) {
+    const nm = String(names[p.id] || '').trim().toLowerCase();
+    if (!nm || nm === 'hide') continue;
+    const keep = byName.get(nm);
+    if (!keep) { byName.set(nm, p); continue; }
+    keep.photos = [...new Set(keep.photos.concat(p.photos))]
+      .sort((a, b) => (listing.photos[a].ts < listing.photos[b].ts ? -1 : 1));
+    keep.count = keep.photos.length;
+    mergedInto[p.id] = keep.id;
+    p.merged = true;
+  }
+  people.sort((a, b) => b.count - a.count);
+
   // ── Face pictures ──
   const keep = new Set();
   for (const p of people) {
@@ -343,14 +359,14 @@ async function main() {
     albums: listing.albums,
     photos: listing.photos,
     people: people
-      .filter((p) => String(names[p.id] || '').toLowerCase() !== 'hide')
-      .map((p) => ({ id: p.id, name: names[p.id] || '', count: p.count, photos: p.photos })),
+      .filter((p) => !p.merged && String(names[p.id] || '').trim().toLowerCase() !== 'hide')
+      .map((p) => ({ id: p.id, name: String(names[p.id] || '').trim(), count: p.count, photos: p.photos })),
     indexing: finishedAll ? null : 'Still finding faces in some photos; more people will appear soon.',
   };
   fs.writeFileSync(path.join(OUT, 'gallery.json'), JSON.stringify(gallery));
 
   const personOfFace = new Map();
-  people.forEach((p) => { for (const i of groups.get(labels[p.rep])) personOfFace.set(i, p.id); });
+  people.forEach((p) => { for (const i of groups.get(labels[p.rep])) personOfFace.set(i, mergedInto[p.id] || p.id); });
   const faces = {
     generated: gen, scale: Q,
     faces: state.faces.map((f, i) => [photoIdx.get(f.f), f.d, personOfFace.get(i) || '']),

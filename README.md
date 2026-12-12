@@ -61,7 +61,8 @@ Each person has an ID like `p3f9a1c2e` (shown in the address bar after tapping t
 { "p3f9a1c2e": "Dr. Prerna", "p7b2d4e10": "Dr. Harsh", "p0c1d2e3f": "hide" }
 ```
 
-`"hide"` removes that person from the faces row. Names appear after the next sorting run.
+`"hide"` removes that person from the faces row. If one person was split into two groups,
+give both IDs the same name and they are joined into one. Names appear after the next sorting run.
 
 ## Good to know
 
