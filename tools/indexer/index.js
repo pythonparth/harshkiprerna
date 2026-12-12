@@ -20,6 +20,7 @@
  *   MAX_MINUTES   stop early and save progress (default: 300)
  *   CLUSTER_DIST  how alike two faces must be to count as the same person (default: 0.5; lower = stricter)
  *   MIN_PHOTOS    hide people seen in fewer photos than this (default: 2)
+ *   LISTING_FILE  re-group faces using a saved gallery.json instead of asking Drive (no downloads)
  */
 'use strict';
 
@@ -128,6 +129,7 @@ async function fetchRetry(url, tries = 4) {
 }
 
 async function getListing() {
+  if (process.env.LISTING_FILE) return JSON.parse(fs.readFileSync(process.env.LISTING_FILE, 'utf8'));
   if (LOCAL_DIR) {
     const albums = [], photos = [];
     const dirs = fs.readdirSync(LOCAL_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
@@ -197,17 +199,17 @@ function unpack(s) {
 
 /** Chinese-whispers clustering: each face repeatedly takes the most common
  *  "person label" among the faces that look like it, until the groups settle. */
-function cluster(vecs) {
+function cluster(vecs, maxDist = CLUSTER_DIST) {
   const n = vecs.length, dim = n ? vecs[0].length : 0;
   const nbrs = Array.from({ length: n }, () => []);
-  const lim = CLUSTER_DIST * CLUSTER_DIST;
+  const lim = maxDist * maxDist;
   for (let i = 0; i < n; i++) {
     const a = vecs[i];
     for (let j = i + 1; j < n; j++) {
       const b = vecs[j];
       let s = 0;
       for (let k = 0; k < dim && s < lim; k++) { const d = a[k] - b[k]; s += d * d; }
-      if (s < lim) { const w = 1 - Math.sqrt(s) / CLUSTER_DIST + 0.05; nbrs[i].push([j, w]); nbrs[j].push([i, w]); }
+      if (s < lim) { const w = 1 - Math.sqrt(s) / maxDist + 0.05; nbrs[i].push([j, w]); nbrs[j].push([i, w]); }
     }
   }
   const label = Array.from({ length: n }, (_, i) => i);
@@ -226,6 +228,67 @@ function cluster(vecs) {
       if (best !== label[i]) { label[i] = best; changed++; }
     }
     if (!changed) break;
+  }
+  return label;
+}
+
+const GOOD_SCORE = 0.85;   // only clear, front-facing faces start a person's group
+const GOOD_PX = 60;
+const ATTACH_DIST = 0.45;  // blurrier faces join a person only if this close to them
+const SPLIT_DIST = 0.42;   // stricter second pass for groups that look mixed
+
+function dist2(a, b) { let s = 0; for (let k = 0; k < a.length; k++) { const d = a[k] - b[k]; s += d * d; } return s; }
+function centroid(idxs, vecs) {
+  const c = new Float32Array(vecs[idxs[0]].length);
+  for (const i of idxs) for (let k = 0; k < c.length; k++) c[k] += vecs[i][k] / idxs.length;
+  return c;
+}
+
+/** Returns a person label per face (-1 = nobody). Labels are face indexes. */
+function groupFaces(faces, vecs) {
+  const n = faces.length, label = new Array(n).fill(-1);
+  const good = [];
+  faces.forEach((f, i) => { if (f.s >= GOOD_SCORE && f.px >= GOOD_PX) good.push(i); });
+  const run = (idxs, maxDist) => {
+    const l = cluster(idxs.map((i) => vecs[i]), maxDist);
+    idxs.forEach((fi, k) => { label[fi] = idxs[l[k]]; });
+  };
+  run(good, CLUSTER_DIST);
+
+  const members = () => {
+    const m = new Map();
+    label.forEach((l, i) => { if (l !== -1) { if (!m.has(l)) m.set(l, []); m.get(l).push(i); } });
+    return m;
+  };
+  // A real person appears once per photo. Groups with many "same photo" faces are several
+  // people chained together: group them again, more strictly.
+  for (const idxs of members().values()) {
+    const photos = new Set(idxs.map((i) => faces[i].f)).size;
+    if (idxs.length >= 8 && idxs.length / photos > 1.15) run(idxs, SPLIT_DIST);
+  }
+  // Keep only the closest face per photo in each group
+  for (const idxs of members().values()) {
+    const c = centroid(idxs, vecs), best = new Map();
+    for (const i of idxs) {
+      const d = dist2(vecs[i], c), b = best.get(faces[i].f);
+      if (!b || d < b.d) { if (b) label[b.i] = -1; best.set(faces[i].f, { i, d }); } else label[i] = -1;
+    }
+  }
+  // Attach the remaining faces to the closest person, if close enough and not already in that photo
+  const groups = [...members().entries()].filter(([, idxs]) => new Set(idxs.map((i) => faces[i].f)).size >= MIN_PHOTOS)
+    .map(([l, idxs]) => ({ l, c: centroid(idxs, vecs), photos: new Set(idxs.map((i) => faces[i].f)) }));
+  const lim = ATTACH_DIST * ATTACH_DIST;
+  for (let i = 0; i < n; i++) {
+    if (label[i] !== -1 && groups.some((g) => g.l === label[i])) continue;
+    let best = null, bd = lim;
+    for (const g of groups) {
+      if (g.photos.has(faces[i].f)) continue;
+      const d = dist2(vecs[i], g.c);
+      if (d < bd) { bd = d; best = g; }
+    }
+    if (label[i] !== -1 && !best) continue; // a small group of its own; keep it
+    label[i] = best ? best.l : -1;
+    if (best) best.photos.add(faces[i].f);
   }
   return label;
 }
@@ -260,7 +323,7 @@ async function main() {
   state.faces = state.faces.filter((f) => byId.has(f.f));
   for (const id of Object.keys(state.done)) if (!byId.has(id)) delete state.done[id];
 
-  const todo = listing.photos.filter((p) => p.t === 'i' && !state.done[p.id]);
+  const todo = listing.photos.filter((p) => p.t === 'i' && !(p.id in state.done));
   log(`${todo.length} new photos to look at`);
   const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state));
   let finishedAll = true;
@@ -289,9 +352,9 @@ async function main() {
 
   // ── Group faces into people ──
   const vecs = state.faces.map((f) => unpack(f.d));
-  const labels = cluster(vecs);
+  const labels = groupFaces(state.faces, vecs);
   const groups = new Map();
-  labels.forEach((l, i) => { if (!groups.has(l)) groups.set(l, []); groups.get(l).push(i); });
+  labels.forEach((l, i) => { if (l === -1) return; if (!groups.has(l)) groups.set(l, []); groups.get(l).push(i); });
 
   const prevRep = new Map(Object.entries(state.people || {}).map(([pid, rep]) => [rep, pid]));
   const photoIdx = new Map(listing.photos.map((p, i) => [p.id, i]));
@@ -346,11 +409,13 @@ async function main() {
   for (const p of people) {
     const file = path.join(FACE_DIR, p.id + '.jpg');
     keep.add(p.id + '.jpg');
-    if (fs.existsSync(file)) continue;
+    if (fs.existsSync(file) || process.env.SKIP_FACE_PICTURES) continue;
     const f = state.faces[p.rep];
     try { await faceCrop(byId.get(f.f), f, file); } catch (e) { log('Could not make face picture for', p.id, e.message); }
   }
-  for (const f of fs.readdirSync(FACE_DIR)) if (!keep.has(f)) fs.unlinkSync(path.join(FACE_DIR, f));
+  if (!process.env.SKIP_FACE_PICTURES) {
+    for (const f of fs.readdirSync(FACE_DIR)) if (!keep.has(f)) fs.unlinkSync(path.join(FACE_DIR, f));
+  }
 
   const gen = new Date().toISOString();
   const gallery = {
